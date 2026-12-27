@@ -27,25 +27,32 @@ async function api(path, body) {
 const btn = (text, fn, cls = "") => el("button", { type: "button", textContent: text, className: cls, onclick: () => fn().catch?.(() => {}) });
 const field = (label, props) => { const i = el(props.tag || "input", props.attr); return [el("label", {}, label, i), i]; };
 const show = (...n) => main.replaceChildren(...n.filter(Boolean));
+const badge = (text, cls) => el("span", { className: "badge " + cls, textContent: text });
+const stat = (n, label) => el("div", { className: "stat" }, el("b", { textContent: n.toLocaleString("bn-BD") }), el("span", { textContent: label }));
+const status = (c) => c.revoked ? badge("বাতিল", "off")
+  : c.first_used && c.duration && Date.now() / 1000 >= c.first_used + c.duration ? badge("মেয়াদ শেষ", "warn")
+  : c.first_used ? badge("চালু", "ok") : badge("অব্যবহৃত", "muted");
 const date = (s) => new Date(s * 1000).toLocaleString("bn-BD");
 
 function loginView() {
   nav.hidden = true;
   const [pl, p] = field("পাসওয়ার্ড", { attr: { type: "password", autocomplete: "current-password" } });
   const [ol, o] = field("2FA কোড (চালু থাকলে)", { attr: { inputMode: "numeric", maxLength: 6 } });
-  show(el("form", { onsubmit: (ev) => { ev.preventDefault(); api("login", { password: p.value, otp: o.value }).then(start).catch(() => {}); } },
-    pl, ol, el("button", { textContent: "লগইন" })));
+  show(el("form", { className: "card login", onsubmit: (ev) => { ev.preventDefault(); api("login", { password: p.value, otp: o.value }).then(start).catch(() => {}); } },
+    el("h2", { textContent: "🔐 অ্যাডমিন লগইন" }), pl, ol, el("button", { textContent: "লগইন" })));
 }
 
 async function start() {
   const me = await api("me");
   nav.hidden = false;
+  const tab = (text, view) => { const b = btn(text, async () => { nav.querySelector(".on")?.classList.remove("on"); b.classList.add("on"); await view(); }); return b; };
   nav.replaceChildren(
-    btn("প্রজেক্ট", projectsView), btn("লগ", auditView),
+    tab("প্রজেক্ট", projectsView), tab("লগ", auditView),
     !me.twoFactor && btn("2FA চালু করুন", twoFactorView, "bad"),
     btn("লগআউট", async () => { await api("logout", {}); loginView(); }, "alt"),
     btn("সব ডিভাইস থেকে লগআউট", async () => { await api("logout", { all: true }); loginView(); }, "alt"));
   [...nav.childNodes].forEach((n) => n.nodeType === 3 && n.remove());
+  nav.firstChild.classList.add("on");
   await projectsView();
 }
 
@@ -56,9 +63,12 @@ async function projectsView() {
   const [al, s1] = field("SHA-1", { attr: {} });
   const [bl, s256] = field("SHA-256 (দেওয়া ভালো)", { attr: {} });
   show(
+    el("div", { className: "stats" }, stat(list.length, "প্রজেক্ট"), stat(list.reduce((n, p) => n + p.codes, 0), "মোট কোড"),
+      stat(list.reduce((n, p) => n + p.used, 0), "ব্যবহৃত")),
+    !list.length && el("p", { className: "muted", textContent: "এখনো কোনো প্রজেক্ট নেই। নিচে প্রথমটি বানান।" }),
     ...list.map((p) => el("div", { className: "card" },
-      el("h2", { textContent: p.name + (p.active ? "" : " (বন্ধ)") }),
-      el("div", { textContent: `${p.package} · কোড ${p.codes} · ব্যবহৃত ${p.used}` }),
+      el("div", { className: "head" }, el("h2", { textContent: p.name }), p.active ? badge("সক্রিয়", "ok") : badge("বন্ধ", "off")),
+      el("div", { className: "muted", textContent: `${p.package} · কোড ${p.codes} · ব্যবহৃত ${p.used}` }),
       btn("খুলুন", () => projectView(p.id)))),
     el("div", { className: "card" }, el("h2", { textContent: "নতুন প্রজেক্ট" }), nl, pl, al, bl,
       btn("তৈরি করুন", async () => {
@@ -97,7 +107,8 @@ async function projectView(pid, fresh, search = "") {
       })),
     el("div", { className: "card" }, sl, btn("খুঁজুন", () => projectView(pid, null, find.value))),
     ...codes.map((c) => el("div", { className: "card" },
-      el("b", { textContent: `…${c.hint} · ${c.plan} · ${c.duration ? c.duration / 86400 + " দিন" : "লাইফটাইম"}${c.revoked ? " · বাতিল" : ""}` }),
+      el("div", { className: "head" },
+        el("b", { textContent: `…${c.hint} · ${c.plan} · ${c.duration ? c.duration / 86400 + " দিন" : "লাইফটাইম"}` }), status(c)),
       el("div", { textContent: `ডিভাইস ${c.devices}/${c.max_devices}${c.first_used ? " · চালু " + date(c.first_used) : " · অব্যবহৃত"}${c.note ? " · " + c.note : ""}${c.order_id ? " · " + c.order_id : ""}` }),
       el("div", { className: "row" },
         btn(c.revoked ? "ফিরিয়ে আনুন" : "বাতিল", () => act(`codes/${c.id}/revoke`), "bad"),
