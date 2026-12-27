@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https: http://localhost:*; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+<title>KeyVault ডেমো অ্যাপ</title>
+<style>
+:root{color-scheme:light dark}*{box-sizing:border-box}
+body{font:16px/1.5 system-ui,sans-serif;max-width:600px;margin:0 auto;padding:16px}
+input,textarea,button{font:inherit;width:100%;padding:10px;margin:4px 0 8px;border-radius:8px;border:1px solid #8886}
+button{background:#2563eb;color:#fff;border:0}
+.box{border:2px solid #8886;border-radius:12px;padding:12px;margin:12px 0;overflow-wrap:anywhere}
+.on{border-color:#16a34a}.off{border-color:#dc2626}
+</style>
+</head>
+<body>
+<h1>ডেমো অ্যাপ</h1>
+<div id="premium" class="box off">🔒 প্রিমিয়াম বন্ধ</div>
+<div class="box">Worker-এর <b>DEMO_ORIGIN</b> Secret-এ এটা দিন:<br><code id="origin"></code></div>
+<label>ড্যাশবোর্ড থেকে "সব কপি" করে এখানে পেস্ট করুন
+<textarea id="config" rows="7" placeholder="Project ID: ...&#10;API: ...&#10;Public key: ...&#10;Package: ...&#10;SHA-256: ..."></textarea></label>
+<label>রিডিম কোড<input id="code" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
+<button id="redeem">রিডিম করুন</button>
+<button id="check">এখনো চালু আছে কিনা দেখুন</button>
+<button id="newdevice">নতুন ডিভাইস সাজুন (ডিভাইস সীমা পরীক্ষা)</button>
+<div id="result" class="box" role="status">ফলাফল এখানে দেখাবে</div>
+<script src="demo.js"></script>
+</body>
+</html>

@@ -87,7 +87,8 @@ async function projectView(pid, fresh, search = "") {
       el("pre", { textContent: fresh.join("\n") }),
       btn("কপি", async () => { await navigator.clipboard.writeText(fresh.join("\n")); toast("কপি হয়েছে"); })),
     el("details", { className: "card" }, el("summary", { textContent: "অ্যাপে যা লাগবে" }),
-      el("pre", { textContent: `Project ID: ${p.id}\nAPI: ${location.origin}/api/v1/redeem\nCheck: ${location.origin}/api/v1/check\nPublic key: ${p.pubkey}` })),
+      el("pre", { textContent: `Project ID: ${p.id}\nAPI: ${location.origin}/api/v1/redeem\nCheck: ${location.origin}/api/v1/check\nPublic key: ${p.pubkey}\nPackage: ${p.package}\n${p.sha256 ? "SHA-256: " + p.sha256 : "SHA-1: " + p.sha1}` }),
+      btn("সব কপি (ডেমোতে পেস্ট করুন)", async () => { await navigator.clipboard.writeText(document.querySelector("details pre").textContent); toast("কপি হয়েছে"); })),
     el("div", { className: "card" }, el("h2", { textContent: "কোড বানান" }), dl, cl, ml, rl, ll, tl,
       btn("বানান", async () => {
         const r = await api(`projects/${pid}/codes`, { days: +days.value, count: +count.value, maxDevices: +max.value,

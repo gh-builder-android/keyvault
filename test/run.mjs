@@ -81,6 +81,12 @@ ok("OTP cannot be reused", (await call("/api/admin/login", { password: env.ADMIN
 ip++;
 let last; for (let i = 0; i < 6; i++) last = await call("/api/admin/login", { password: "bad" });
 ok("brute force blocked", last.status === 429);
+const pre = (o, path = "/api/v1/redeem", e = { ...env, DEMO_ORIGIN: "https://me.github.io" }) =>
+  worker.fetch(new Request(O + path, { method: "OPTIONS", headers: { origin: o } }), e);
+ok("demo origin allowed", (await pre("https://me.github.io")).headers.get("access-control-allow-origin") === "https://me.github.io");
+ok("other origin not allowed", !(await pre("https://evil.test")).headers.get("access-control-allow-origin"));
+ok("admin never cross-origin", !(await pre("https://me.github.io", "/api/admin/login")).headers.get("access-control-allow-origin"));
+ok("CORS off by default", !(await pre("https://me.github.io", "/api/v1/redeem", env)).headers.get("access-control-allow-origin"));
 await call("/api/admin/logout", {});
 ok("logout ends session", (await call("/api/admin/projects")).status === 401);
 console.log(`\n${n} tests passed`);

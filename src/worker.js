@@ -394,6 +394,18 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const api = url.pathname.startsWith("/api/");
+    // only redeem/check, and only for the one demo page you name in DEMO_ORIGIN
+    const origin = req.headers.get("origin");
+    const cors = !!env.DEMO_ORIGIN && origin === env.DEMO_ORIGIN.replace(/\/+$/, "") &&
+      (url.pathname === "/api/v1/redeem" || url.pathname === "/api/v1/check");
+    const reply = (res) => {
+      const r = harden(res, true);
+      if (cors) { r.headers.set("access-control-allow-origin", origin); r.headers.set("vary", "origin"); }
+      return r;
+    };
+    if (cors && req.method === "OPTIONS")
+      return reply(new Response(null, { status: 204, headers: {
+        "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" } }));
     try {
       if (!api) return harden(await env.ASSETS.fetch(req), false);
       // refuse to run with missing or weak secrets
@@ -406,10 +418,10 @@ export default {
       else if (url.pathname === "/api/v1/check") res = await appApi(env, req, "check");
       else if (url.pathname === "/api/v1/issue") res = await issueApi(env, req);
       else throw new Fail(404, "not_found");
-      return harden(res, true);
+      return reply(res);
     } catch (e) {
       if (!(e instanceof Fail)) console.error(e);
-      return harden(json({ ok: false, error: e instanceof Fail ? e.code : "server_error" }, e.status || 500), true);
+      return reply(json({ ok: false, error: e instanceof Fail ? e.code : "server_error" }, e.status || 500));
     }
   },
 };
