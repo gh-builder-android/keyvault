@@ -87,6 +87,37 @@ ok("demo origin allowed", (await pre("https://me.github.io")).headers.get("acces
 ok("other origin not allowed", !(await pre("https://evil.test")).headers.get("access-control-allow-origin"));
 ok("admin never cross-origin", !(await pre("https://me.github.io", "/api/admin/login")).headers.get("access-control-allow-origin"));
 ok("CORS off by default", !(await pre("https://me.github.io", "/api/v1/redeem", env)).headers.get("access-control-allow-origin"));
+// SSLCommerz, with the gateway faked
+env.SSLC_STORE_ID = "store"; env.SSLC_STORE_PASSWORD = "pass";
+let sent, verdict = {};
+globalThis.fetch = async (u, o) => String(u).includes("gwprocess")
+  ? (sent = o.body, Response.json({ status: "SUCCESS", GatewayPageURL: "https://sandbox.sslcommerz.com/pay" }))
+  : Response.json({ status: "VALID", tran_id: sent.get("tran_id"), currency_type: "BDT", currency_amount: "50.00", risk_level: "0", ...verdict });
+await call(`/api/admin/projects/${pid}/plans`, { name: "Month", days: 30, price: 50, maxDevices: 1 });
+const planId = (await call(`/api/admin/projects/${pid}/plans`)).data[0].id;
+async function buy() {
+  ip++;
+  await call("/api/shop/start", { plan: planId, name: "Buyer", email: "a@b.co", phone: "01700000000", price: 1 });
+  const back = new URL(sent.get("success_url"));
+  const pay = () => worker.fetch(new Request(back, { method: "POST", body: "val_id=V1", headers: { "cf-connecting-ip": "2." + ip } }), env);
+  return { pay, claim: async () => (await call("/api/shop/claim", { t: back.searchParams.get("t") })).data };
+}
+let buyer = await buy();
+ok("price comes from server", sent.get("total_amount") === "50");
+ok("no code before payment", (await buyer.claim()).code === null);
+verdict = { currency_amount: "10.00" }; await buyer.pay();
+ok("wrong amount gets no code", (await buyer.claim()).status === "pending");
+verdict = { status: "INVALID_TRANSACTION" }; await buyer.pay();
+ok("fake payment gets no code", (await buyer.claim()).status === "pending");
+verdict = {}; await buyer.pay(); await buyer.pay();
+const bought = (await buyer.claim()).code;
+ok("paid order gets a code", !!bought);
+ok("only one code per order", sql.prepare("SELECT COUNT(*) n FROM codes WHERE order_id=?").get(sent.get("tran_id")).n === 1);
+ok("bought code redeems", (await call("/api/v1/redeem", { ...req, device: "device-buyer", code: bought })).status === 200);
+buyer = await buy(); verdict = { risk_level: "1" }; await buyer.pay();
+ok("risky payment is held", (await buyer.claim()).status === "held");
+await call(`/api/admin/orders/${sent.get("tran_id")}/approve`, {});
+ok("admin can approve held order", (await buyer.claim()).status === "paid");
 await call("/api/admin/logout", {});
 ok("logout ends session", (await call("/api/admin/projects")).status === 401);
 console.log(`\n${n} tests passed`);

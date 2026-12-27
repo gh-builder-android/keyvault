@@ -10,7 +10,7 @@ const ERRORS = {
   wrong_login: "পাসওয়ার্ড বা 2FA কোড ভুল", too_many_requests: "অনেকবার চেষ্টা হয়েছে, পরে আসুন",
   secrets_not_set: "Cloudflare-এ ADMIN_PASSWORD (১২+) ও MASTER_KEY (৩২+) Secret যোগ করুন",
   invalid_package: "প্যাকেজ নেম ঠিক নয়", invalid_sha1: "SHA-1 ঠিক নয়", invalid_sha256: "SHA-256 ঠিক নয়",
-  fingerprint_required: "SHA-1 বা SHA-256 দিন", confirm_name: "নাম মেলেনি", wrong_otp: "কোডটি ভুল",
+  invalid_price: "দাম ১০ থেকে ৫ লাখ টাকার মধ্যে দিন", invalid_plan_name: "প্ল্যানের নাম দিন", fingerprint_required: "SHA-1 বা SHA-256 দিন", confirm_name: "নাম মেলেনি", wrong_otp: "কোডটি ভুল",
 };
 function toast(t) { msg.textContent = t; msg.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (msg.hidden = true), 4000); }
 async function api(path, body) {
@@ -81,6 +81,12 @@ async function projectView(pid, fresh, search = "") {
   const p = (await api("projects")).find((x) => x.id === pid);
   if (!p) return projectsView();
   const codes = await api(`projects/${pid}/codes?q=${encodeURIComponent(search)}`);
+  const plans = await api(`projects/${pid}/plans`), orders = await api(`projects/${pid}/orders`);
+  const [pnl, pname] = field("প্ল্যানের নাম", { attr: { placeholder: "১ মাস" } });
+  const [pdl, pdays] = field("মেয়াদ (দিন), ০ = লাইফটাইম", { attr: { type: "number", value: 30, min: 0 } });
+  const [ppl, price] = field("দাম (টাকা, কমপক্ষে ১০)", { attr: { type: "number", value: 50, min: 10 } });
+  const [pml, pmax] = field("ডিভাইস", { attr: { type: "number", value: 1, min: 1 } });
+  const shopLink = `${location.origin}/buy?p=${pid}`;
   const num = (v) => ({ attr: { type: "number", value: v, min: 0 } });
   const [dl, days] = field("মেয়াদ (দিন), ০ = লাইফটাইম", num(30));
   const [cl, count] = field("কয়টি কোড (সর্বোচ্চ ৪০)", num(1));
@@ -105,6 +111,19 @@ async function projectView(pid, fresh, search = "") {
           redeemWithinDays: +within.value, plan: plan.value, note: note.value });
         await projectView(pid, r.codes);
       })),
+    el("details", { className: "card" }, el("summary", { textContent: "💳 বিক্রি (SSLCommerz)" }),
+      el("pre", { textContent: shopLink }),
+      btn("কেনার লিংক কপি", async () => { await navigator.clipboard.writeText(shopLink); toast("কপি হয়েছে"); }, "alt"),
+      ...plans.map((x) => el("div", { className: "head" },
+        el("span", { textContent: `${x.name} · ৳${x.price} · ${x.days ? x.days + " দিন" : "লাইফটাইম"}` }),
+        el("div", { className: "row" }, btn("মুছুন", () => act(`plans/${x.id}/delete`), "bad")))),
+      pnl, pdl, ppl, pml,
+      btn("প্ল্যান যোগ করুন", () => act(`projects/${pid}/plans`, { name: pname.value, days: +pdays.value, price: +price.value, maxDevices: +pmax.value })),
+      ...orders.map((o) => el("div", { className: "card" },
+        el("div", { textContent: `৳${o.price} · ${o.plan} · ${o.phone}` }),
+        el("div", { className: "muted", textContent: `${o.tran_id} · ${date(o.created)}` }),
+        o.status === "paid" ? badge("পরিশোধিত", "ok") : badge("যাচাইয়ের জন্য আটকানো", "warn"),
+        o.status === "held" && el("div", { className: "row" }, btn("অনুমোদন করুন", () => act(`orders/${o.tran_id}/approve`)))))),
     el("div", { className: "card" }, sl, btn("খুঁজুন", () => projectView(pid, null, find.value))),
     ...codes.map((c) => el("div", { className: "card" },
       el("div", { className: "head" },

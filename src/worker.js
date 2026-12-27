@@ -1,4 +1,6 @@
 // KeyVault: personal redeem-code / license server for Cloudflare Workers + D1
+import { shop, SHOP_SCHEMA } from "./shop.js";
+
 const enc = new TextEncoder();
 const now = () => Math.floor(Date.now() / 1000);
 const SESSION_TTL = 8 * 3600;
@@ -22,7 +24,7 @@ const SCHEMA = [
 let ready = new WeakSet();
 async function init(db) {
   if (ready.has(db)) return;
-  await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  await db.batch([...SCHEMA, ...SHOP_SCHEMA].map((s) => db.prepare(s)));
   ready.add(db);
 }
 
@@ -236,6 +238,8 @@ async function issueApi(env, req) {
   return json({ ok: true, code });
 }
 
+const store = shop({ q, json, Fail, limit, body, str, id, hex, rand, hmac, now, audit, normalize, ALPHA });
+
 /* ---------- admin ---------- */
 const COOKIE = "__Host-kv";
 const cookieOf = (req) => (req.headers.get("cookie") || "").match(/(?:^|;\s*)__Host-kv=([0-9a-f]{64})/)?.[1];
@@ -332,7 +336,18 @@ async function admin(env, req, url) {
          FROM codes c WHERE project_id=?1 AND (hint LIKE ?2 OR note LIKE ?2 OR IFNULL(order_id,'') LIKE ?2)
          ORDER BY created DESC LIMIT 200`, pid, find).all()).results);
     }
+    if (sub === "plans" && method === "GET")
+      return json((await q(env, "SELECT id,name,days,price,max_devices FROM plans WHERE project_id=? ORDER BY price", pid).all()).results);
+    if (sub === "orders" && method === "GET")
+      return json((await q(env, "SELECT tran_id,plan,price,phone,status,created FROM orders WHERE project_id=? AND status<>'pending' ORDER BY created DESC LIMIT 50", pid).all()).results);
     if (method !== "POST") throw new Fail(405, "method");
+    if (sub === "plans") {
+      await q(env, "INSERT INTO plans(id,project_id,name,days,price,max_devices) VALUES(?,?,?,?,?,?)", id(), pid,
+        str(b.name, 1, 40, "plan_name"), int(b.days, 0, 36500, "days"), int(b.price, 10, 500000, "price"),
+        int(b.maxDevices, 1, 100, "max_devices")).run();
+      await audit(env, "plan.created", project.name);
+      return json({ ok: true });
+    }
     if (sub === "codes") {
       const codes = await createCodes(env, pid, { ...b, orderId: null });
       await audit(env, "codes.created", `${project.name} x${codes.length}`);
@@ -354,11 +369,25 @@ async function admin(env, req, url) {
       await env.DB.batch([
         q(env, "DELETE FROM activations WHERE code_id IN (SELECT id FROM codes WHERE project_id=?)", pid),
         q(env, "DELETE FROM codes WHERE project_id=?", pid),
+        q(env, "DELETE FROM plans WHERE project_id=?", pid),
         q(env, "DELETE FROM projects WHERE id=?", pid),
       ]);
       await audit(env, "project.deleted", project.name);
       return json({ ok: true });
     }
+  }
+
+  if (res === "plans" && pid && sub === "delete" && method === "POST") {
+    await q(env, "DELETE FROM plans WHERE id=?", pid).run();
+    await audit(env, "plan.deleted");
+    return json({ ok: true });
+  }
+  if (res === "orders" && pid && sub === "approve" && method === "POST") {
+    const order = await q(env, "SELECT * FROM orders WHERE tran_id=? AND status='held'", pid).first();
+    if (!order) throw new Fail(404, "unknown_order");
+    await store.issue(env, order);
+    await audit(env, "payment.approved", pid);
+    return json({ ok: true });
   }
 
   if (res === "codes" && pid && method === "POST") {
@@ -413,6 +442,7 @@ export default {
       await init(env.DB);
       let res;
       if (url.pathname.startsWith("/api/admin/")) res = await admin(env, req, url);
+      else if (url.pathname.startsWith("/api/shop/")) res = await store.api(env, req, url);
       else if (req.method !== "POST") throw new Fail(405, "method");
       else if (url.pathname === "/api/v1/redeem") res = await appApi(env, req, "redeem");
       else if (url.pathname === "/api/v1/check") res = await appApi(env, req, "check");
